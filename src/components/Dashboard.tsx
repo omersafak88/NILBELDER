@@ -19,6 +19,7 @@ import Profile from './Profile';
 import NewDashboard from './NewDashboard'; 
 import MemberFinancials from './MemberFinancials';
 import RequestsActivities from './RequestsActivities';
+import SocialAid from './SocialAid';
 
 interface DashboardProps {
   session: any;
@@ -95,6 +96,7 @@ export default function Dashboard({ session, onLogout }: DashboardProps) {
       case 'transactions': return isAdmin ? <TransactionsLedger isAdmin={isAdmin} currentMemberId={currentMemberId} /> : null;
       case 'emails': return isAdmin ? <EmailManagement /> : null;
       case 'requests-activities': return isAdmin ? <RequestsActivities isAdmin={isAdmin} currentMemberId={currentMemberId} /> : null;
+      case 'social-aid': return isAdmin ? <SocialAid isAdmin={isAdmin} /> : null;
       default: return <NewDashboard session={session} onLogout={onLogout} />;
     }
   };
@@ -188,6 +190,7 @@ export default function Dashboard({ session, onLogout }: DashboardProps) {
                   <SubMenuBtn label="Gelir/Gider Girişi" active={activeView === 'transactions'} onClick={() => handleNavClick('transactions')} />
                   <SubMenuBtn label="E-posta İşlemleri" active={activeView === 'emails'} onClick={() => handleNavClick('emails')} />
                   <SubMenuBtn label="Talepler/Faaliyetler" active={activeView === 'requests-activities'} onClick={() => handleNavClick('requests-activities')} />
+                  <SubMenuBtn label="Sosyal Yardım" active={activeView === 'social-aid'} onClick={() => handleNavClick('social-aid')} />
                 </SidebarGroup>
               </div>
             )}
