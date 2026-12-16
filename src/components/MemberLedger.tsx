@@ -1,7 +1,8 @@
 // project/src/components/MemberLedger.tsx
-import { useState, useEffect, Fragment } from 'react';
-import { BookOpen, Search, X, User, TrendingUp, TrendingDown, DollarSign, Receipt, MousePointerClick, HandHeart, HeartHandshake, ChevronDown } from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback, Fragment } from 'react';
+import { BookOpen, Search, X, User, TrendingUp, TrendingDown, DollarSign, Receipt, MousePointerClick, HandHeart, HeartHandshake, ChevronDown, RotateCcw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { HeaderCell, FilterPopover, RangeInputs, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
 
 interface MemberSummary {
   id: string;
@@ -16,6 +17,29 @@ interface MemberSummary {
 }
 
 type TabType = 'accrual' | 'payment' | 'donation' | 'expense' | 'provided' | 'received';
+
+type NumericKey = 'totalDuesAccrued' | 'totalDuesPaid' | 'totalDuesOwed' | 'totalDonationsMade' | 'totalSocialAidReceived' | 'contributionsProvided' | 'contributionsReceived';
+type ColumnKey = 'full_name' | NumericKey;
+type Range = { min: string; max: string };
+
+const NUMERIC_COLUMNS: { key: NumericKey; label: string; unit: 'TL' | 'adet' }[] = [
+  { key: 'totalDuesAccrued', label: 'Tahakkuk', unit: 'TL' },
+  { key: 'totalDuesPaid', label: 'Ödenen', unit: 'TL' },
+  { key: 'totalDuesOwed', label: 'Borç', unit: 'TL' },
+  { key: 'totalDonationsMade', label: 'Bağış', unit: 'TL' },
+  { key: 'totalSocialAidReceived', label: 'Yardım', unit: 'TL' },
+  { key: 'contributionsProvided', label: 'Sağladığı Katkı', unit: 'adet' },
+  { key: 'contributionsReceived', label: 'Sağlanan Katkı', unit: 'adet' },
+];
+
+const COLUMN_TITLE: Record<ColumnKey, string> = {
+  full_name: 'Üye',
+  ...Object.fromEntries(NUMERIC_COLUMNS.map(c => [c.key, c.label])) as Record<NumericKey, string>,
+};
+
+const EMPTY_RANGES = Object.fromEntries(NUMERIC_COLUMNS.map(c => [c.key, { min: '', max: '' }])) as Record<NumericKey, Range>;
+
+const inRange = (v: number, r: Range) => (r.min === '' || v >= Number(r.min)) && (r.max === '' || v <= Number(r.max));
 
 function ContribDetail({ c, colSpan }: { c: any; colSpan: number }) {
   return (
@@ -55,6 +79,10 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
   const [categories, setCategories] = useState<any[]>([]); 
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [ranges, setRanges] = useState<Record<NumericKey, Range>>(EMPTY_RANGES);
+  const [sort, setSort] = useState<{ key: ColumnKey; dir: SortDir }>({ key: 'full_name', dir: 'asc' });
+  const [popover, setPopover] = useState<PopoverAnchor<ColumnKey> | null>(null);
+  const closePopover = useCallback(() => setPopover(null), []);
   
   // Seçili üye ve aktif sekme durumu
   const [selectedMember, setSelectedMember] = useState<MemberSummary | null>(null);
@@ -168,7 +196,83 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
     setExpandedContribId(null);
   };
 
-  const filtered = members.filter(m => m.full_name.toLowerCase().includes(searchTerm.toLowerCase()));
+  const isFilterActive = (key: ColumnKey) =>
+    key === 'full_name' ? searchTerm.trim() !== '' : ranges[key].min !== '' || ranges[key].max !== '';
+  const anyFilterActive = (Object.keys(COLUMN_TITLE) as ColumnKey[]).some(isFilterActive);
+
+  const clearFilter = (key: ColumnKey) => {
+    if (key === 'full_name') setSearchTerm('');
+    else setRanges(r => ({ ...r, [key]: { min: '', max: '' } }));
+  };
+
+  const clearAllFilters = () => {
+    setSearchTerm('');
+    setRanges(EMPTY_RANGES);
+  };
+
+  const toggleSort = (key: ColumnKey) =>
+    setSort(s => s.key === key
+      ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: key === 'full_name' ? 'asc' : 'desc' });
+
+  const setRange = (key: NumericKey, part: keyof Range, value: string) =>
+    setRanges(r => ({ ...r, [key]: { ...r[key], [part]: value } }));
+
+  const filtered = useMemo(() => {
+    const term = searchTerm.trim().toLocaleLowerCase('tr-TR');
+    const byName = (a: MemberSummary, b: MemberSummary) => a.full_name.localeCompare(b.full_name, 'tr-TR');
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    return members
+      .filter(m => (!term || m.full_name.toLocaleLowerCase('tr-TR').includes(term))
+        && NUMERIC_COLUMNS.every(c => inRange(m[c.key], ranges[c.key])))
+      .sort((a, b) => {
+        const diff = sort.key === 'full_name' ? byName(a, b) : a[sort.key] - b[sort.key];
+        return diff * dir || byName(a, b);
+      });
+  }, [members, searchTerm, ranges, sort]);
+
+  const header = (key: ColumnKey, align: 'left' | 'right' = 'right') => (
+    <HeaderCell
+      key={key}
+      label={COLUMN_TITLE[key]}
+      align={align}
+      sorted={sort.key === key ? sort.dir : null}
+      filterActive={isFilterActive(key)}
+      filterOpen={popover?.key === key}
+      onSort={() => toggleSort(key)}
+      onFilter={el => setPopover(p => (p?.key === key ? null : anchorFrom(key, el)))}
+    />
+  );
+
+  const renderFilterBody = (key: ColumnKey) => {
+    if (key === 'full_name') {
+      return (
+        <div className="relative">
+          <Search className="absolute left-3 top-2.5 text-slate-400 w-4 h-4" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={e => setSearchTerm(e.target.value)}
+            placeholder="İsim içerir..."
+            autoFocus
+            className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all"
+          />
+        </div>
+      );
+    }
+    const unit = NUMERIC_COLUMNS.find(c => c.key === key)!.unit;
+    return (
+      <RangeInputs
+        type="number"
+        minLabel={`En az (${unit})`}
+        maxLabel={`En çok (${unit})`}
+        min={ranges[key].min}
+        max={ranges[key].max}
+        onMin={v => setRange(key, 'min', v)}
+        onMax={v => setRange(key, 'max', v)}
+      />
+    );
+  };
 
   // --- DETAY VERİLERİ ---
   const selectedMemberDues = selectedMember 
@@ -209,10 +313,18 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="p-4 bg-slate-50 border-b">
-          <div className="relative max-w-md">
+        <div className="p-4 bg-slate-50 border-b flex flex-col sm:flex-row gap-3 sm:items-center">
+          <div className="relative flex-1 max-w-md">
             <Search className="absolute left-3 top-2.5 text-slate-400 w-5 h-5" />
-            <input type="text" placeholder="Üye adı..." className="w-full pl-10 pr-4 py-2 border rounded-xl outline-none" onChange={(e) => setSearchTerm(e.target.value)} />
+            <input type="text" placeholder="Üye adı..." value={searchTerm} className="w-full pl-10 pr-4 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-slate-400 transition-all" onChange={(e) => setSearchTerm(e.target.value)} />
+          </div>
+          <div className="sm:ml-auto flex items-center gap-3 text-xs text-slate-500">
+            <span><span className="font-bold text-slate-700">{filtered.length}</span> / {members.length} üye</span>
+            {anyFilterActive && (
+              <button onClick={clearAllFilters} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 font-semibold hover:bg-orange-100 transition-colors">
+                <RotateCcw className="w-3 h-3" /> Filtreleri temizle
+              </button>
+            )}
           </div>
         </div>
 
@@ -220,20 +332,16 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
           <table className="w-full text-left">
             <thead className="bg-slate-50/50 text-slate-400 uppercase text-[10px] font-bold">
               <tr>
-                <th className="px-6 py-4">Üye</th>
-                <th className="px-6 py-4 text-right">Tahakkuk</th>
-                <th className="px-6 py-4 text-right">Ödenen</th>
-                <th className="px-6 py-4 text-right">Borç</th>
-                <th className="px-6 py-4 text-right">Bağış</th>
-                <th className="px-6 py-4 text-right">Yardım</th>
-                <th className="px-6 py-4 text-right">Sağladığı Katkı</th>
-                <th className="px-6 py-4 text-right">Sağlanan Katkı</th>
-                <th className="px-6 py-4 text-center">İşlem</th>
+                {header('full_name', 'left')}
+                {NUMERIC_COLUMNS.map(c => header(c.key))}
+                <th className="px-6 py-3 text-center">İşlem</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr><td colSpan={9} className="py-12 text-center text-slate-400 animate-pulse">Veritabanı taranıyor...</td></tr>
+              ) : filtered.length === 0 ? (
+                <tr><td colSpan={9} className="py-12 text-center text-slate-400">Filtrelere uyan üye bulunamadı.</td></tr>
               ) : filtered.map(m => (
                 <tr key={m.id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-6 py-4 font-bold text-slate-800">{m.full_name}</td>
@@ -253,6 +361,18 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
           </table>
         </div>
       </div>
+
+      {popover && (
+        <FilterPopover
+          title={`${COLUMN_TITLE[popover.key]} filtresi`}
+          top={popover.top}
+          left={popover.left}
+          onClose={closePopover}
+          onClear={() => clearFilter(popover.key)}
+        >
+          {renderFilterBody(popover.key)}
+        </FilterPopover>
+      )}
 
       {selectedMember && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">

@@ -3,9 +3,9 @@
 ## Product intent & audience
 
 - Dernek/kulüp yönetim paneli (Vite + React, Node.js backend starter).
-- Temel işlevler: üye yönetimi, Talepler/Faaliyetler, Gelir/Gider Girişi ile ödeme kaydı.
+- Temel işlevler: üye yönetimi, Talepler/Faaliyetler, Gelir/Gider Girişi ile ödeme kaydı, Üye Kütüğü.
 - Gelir/gider kayıtlarında ödeme türleri: "Sosyal Yardım" ve "Eğitim Destek Ödemesi".
-- Hedef kitle: yöneticiler; yardım alan kişilerin takibini yapıyorlar.
+- Hedef kitle: yöneticiler; yardım alan kişilerin ve üye durumlarının takibini yapıyorlar.
 
 ## Brand personality & voice
 
@@ -15,13 +15,13 @@
 
 - Tailwind CSS + lucide-react ikonları (proje standardı; ek UI paketinden kaçınılıyor).
 - Admin menüsünde "Sosyal Yardım" sayfası "Talepler/Faaliyetler" altında.
-- Liste sayfası deseni: üstte özet kartları (kaç kişi yardım aldı, tür bazında toplam tutar), arama ve tür filtresi, isim başına tür etiketi ("Sosyal"/"Eğitim"), toplam ve son ödeme tarihi.
+- Liste sayfası deseni: üstte özet kartları, arama/filtreler, tür etiketleri ("Sosyal"/"Eğitim"), toplam ve son ödeme tarihi.
 - Detay görünümü: isme tıklayınca ay bazlı döküm; her ayın toplamı ve altında ödeme satırları (tarih, tür, tutar).
-- Liste tablo başlıkları sütun bazlı sıralama + filtreleme içerir:
+- Yeniden kullanılabilir sıralama/filtre bileşenleri ayrı dosyada; birden çok listede kullanılıyor:
   - Sıralama: başlığa tıklayarak artan/azalan, aktif sütunda yön oku.
-  - Filtre: başlıkta huni ikonu (aktifken turuncu). Ad Soyad: isim arama + yalnız üye/üye değil seçimi; Tür: sosyal/eğitim/ikisi; tutar sütunlarında min–max; Son Yardım: tarih aralığı.
-  - Liste üstünde kalan kişi sayısı ("12 / 40 kişi") ve aktif filtreyken "Filtreleri temizle" butonu.
-  - Yeniden kullanılabilir başlık/filtre bileşenleri ayrı dosyada; başka listelere de taşınabilir.
+  - Filtre: başlıkta huni ikonu (aktifken turuncu). Ad/üye için isim arama, tutar sütunları için min–max (negatif değerler kabul edilir, ör. fazla ödeme tespiti), sayı sütunları için min–max adet, tarih aralığı filtreleri.
+  - Liste üstünde kalan kayıt sayısı ("12 / 40 kişi") ve aktif filtrede "Filtreleri temizle" butonu.
+- Sosyal Yardım ve Üye Kütüğü listeleri bu desene geçirildi; yeni listelerde de kullanılması bekleniyor.
 
 ## Decisions, constraints & rationale
 
@@ -33,5 +33,5 @@
 ## Open questions & assumptions
 
 - Açıklamadan çıkarılan isimlerde yazım farklılıkları aynı kişiyi iki kez gösterebilir — isim normalizasyonu/manuel birleştirme gerekli mi?
-- Ödemelerde güvenli saklama gereksinimleri varsa (kimlik bilgileri, token'lar vb. asla hafızaya/repoya yazılmamalı) kapsam netleştirilmeli.
+- Hassas veriler (kimlik bilgileri, token'lar vb.) asla hafızaya/repoya yazılmaz; güvenli saklama kapsamı netleştirilmeli.
 - Ay bazlı dökümde yıl geçişleri ve boş ayların gösterimi nasıl olmalı?

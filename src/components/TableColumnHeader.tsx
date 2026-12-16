@@ -148,11 +148,11 @@ export function RangeInputs({ type, min, max, onMin, onMax, minLabel, maxLabel }
     <div className="grid grid-cols-2 gap-2">
       <label className="space-y-1">
         <span className="text-[11px] font-semibold text-slate-500">{minLabel}</span>
-        <input type={type} min={type === 'number' ? 0 : undefined} value={min} onChange={e => onMin(e.target.value)} className={cls} autoFocus />
+        <input type={type} value={min} onChange={e => onMin(e.target.value)} className={cls} autoFocus />
       </label>
       <label className="space-y-1">
         <span className="text-[11px] font-semibold text-slate-500">{maxLabel}</span>
-        <input type={type} min={type === 'number' ? 0 : undefined} value={max} onChange={e => onMax(e.target.value)} className={cls} />
+        <input type={type} value={max} onChange={e => onMax(e.target.value)} className={cls} />
       </label>
     </div>
   );
