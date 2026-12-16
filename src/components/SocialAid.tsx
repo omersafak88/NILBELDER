@@ -1,8 +1,28 @@
-import { useState, useEffect, useMemo } from 'react';
-import { HeartHandshake, GraduationCap, Search, X, Users, CalendarDays, Wallet, AlertCircle } from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { HeartHandshake, GraduationCap, Search, X, Users, CalendarDays, Wallet, AlertCircle, RotateCcw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { HeaderCell, FilterPopover, OptionList, RangeInputs, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
 
 type AidKind = 'social' | 'education';
+type ColumnKey = 'name' | 'kind' | 'social' | 'education' | 'lastDate';
+type KindFilter = 'all' | AidKind | 'both';
+type MemberFilter = 'all' | 'member' | 'nonmember';
+
+const COLUMN_TITLE: Record<ColumnKey, string> = {
+  name: 'Ad Soyad',
+  kind: 'Tür',
+  social: 'Sosyal Yardım',
+  education: 'Eğitim Yardımı',
+  lastDate: 'Son Yardım',
+};
+
+const KIND_OPTIONS = [['all', 'Tümü'], ['social', 'Sosyal yardım alanlar'], ['education', 'Eğitim yardımı alanlar'], ['both', 'Her ikisini alanlar']] as const;
+const MEMBER_OPTIONS = [['all', 'Tümü'], ['member', 'Dernek üyeleri'], ['nonmember', 'Üye dışı']] as const;
+
+const inRange = (v: number, min: string, max: string) =>
+  (min === '' || v >= Number(min)) && (max === '' || v <= Number(max));
+
+const kindRank = (r: Recipient) => (r.socialTotal > 0 && r.educationTotal > 0 ? 1 : r.socialTotal > 0 ? 0 : 2);
 
 interface AidEntry {
   id: string;
@@ -56,8 +76,15 @@ export default function SocialAid({ isAdmin }: { isAdmin: boolean }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [kindFilter, setKindFilter] = useState<'all' | AidKind>('all');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
+  const [socialRange, setSocialRange] = useState({ min: '', max: '' });
+  const [eduRange, setEduRange] = useState({ min: '', max: '' });
+  const [dateRange, setDateRange] = useState({ min: '', max: '' });
+  const [sort, setSort] = useState<{ key: ColumnKey; dir: SortDir }>({ key: 'name', dir: 'asc' });
+  const [popover, setPopover] = useState<PopoverAnchor<ColumnKey> | null>(null);
   const [selected, setSelected] = useState<Recipient | null>(null);
+  const closePopover = useCallback(() => setPopover(null), []);
 
   useEffect(() => {
     if (isAdmin) loadData();
@@ -132,14 +159,107 @@ export default function SocialAid({ isAdmin }: { isAdmin: boolean }) {
     }
   };
 
+  const activeFilters: Record<ColumnKey, boolean> = {
+    name: searchTerm.trim() !== '' || memberFilter !== 'all',
+    kind: kindFilter !== 'all',
+    social: socialRange.min !== '' || socialRange.max !== '',
+    education: eduRange.min !== '' || eduRange.max !== '',
+    lastDate: dateRange.min !== '' || dateRange.max !== '',
+  };
+  const anyFilterActive = Object.values(activeFilters).some(Boolean);
+
+  const clearFilter = (key: ColumnKey) => {
+    if (key === 'name') { setSearchTerm(''); setMemberFilter('all'); }
+    if (key === 'kind') setKindFilter('all');
+    if (key === 'social') setSocialRange({ min: '', max: '' });
+    if (key === 'education') setEduRange({ min: '', max: '' });
+    if (key === 'lastDate') setDateRange({ min: '', max: '' });
+  };
+
+  const clearAllFilters = () => (Object.keys(COLUMN_TITLE) as ColumnKey[]).forEach(clearFilter);
+
+  const toggleSort = (key: ColumnKey) =>
+    setSort(s => s.key === key
+      ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: key === 'name' || key === 'kind' ? 'asc' : 'desc' });
+
+  const openFilter = (key: ColumnKey, el: HTMLElement) =>
+    setPopover(p => (p?.key === key ? null : anchorFrom(key, el)));
+
   const filtered = useMemo(() => {
     const term = searchTerm.trim().toLocaleLowerCase('tr-TR');
-    return recipients.filter(r => {
+    const list = recipients.filter(r => {
       if (kindFilter === 'social' && r.socialTotal === 0) return false;
       if (kindFilter === 'education' && r.educationTotal === 0) return false;
+      if (kindFilter === 'both' && (r.socialTotal === 0 || r.educationTotal === 0)) return false;
+      if (memberFilter === 'member' && !r.isMember) return false;
+      if (memberFilter === 'nonmember' && r.isMember) return false;
+      if (!inRange(r.socialTotal, socialRange.min, socialRange.max)) return false;
+      if (!inRange(r.educationTotal, eduRange.min, eduRange.max)) return false;
+      const d = r.lastDate.slice(0, 10);
+      if (dateRange.min && d < dateRange.min) return false;
+      if (dateRange.max && d > dateRange.max) return false;
       return !term || r.name.toLocaleLowerCase('tr-TR').includes(term);
     });
-  }, [recipients, searchTerm, kindFilter]);
+
+    const byName = (a: Recipient, b: Recipient) => a.name.localeCompare(b.name, 'tr-TR');
+    const compare: Record<ColumnKey, (a: Recipient, b: Recipient) => number> = {
+      name: byName,
+      kind: (a, b) => kindRank(a) - kindRank(b),
+      social: (a, b) => a.socialTotal - b.socialTotal,
+      education: (a, b) => a.educationTotal - b.educationTotal,
+      lastDate: (a, b) => a.lastDate.localeCompare(b.lastDate),
+    };
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    return list.sort((a, b) => compare[sort.key](a, b) * dir || byName(a, b));
+  }, [recipients, searchTerm, kindFilter, memberFilter, socialRange, eduRange, dateRange, sort]);
+
+  const renderFilterBody = (key: ColumnKey) => {
+    switch (key) {
+      case 'name':
+        return (
+          <>
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 text-slate-400 w-4 h-4" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                placeholder="İsim içerir..."
+                autoFocus
+                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all"
+              />
+            </div>
+            <p className="text-[11px] font-semibold text-slate-500 pt-1">Üyelik durumu</p>
+            <OptionList value={memberFilter} options={MEMBER_OPTIONS} onChange={setMemberFilter} />
+          </>
+        );
+      case 'kind':
+        return <OptionList value={kindFilter} options={KIND_OPTIONS} onChange={setKindFilter} />;
+      case 'social':
+        return <RangeInputs type="number" minLabel="En az (TL)" maxLabel="En çok (TL)" min={socialRange.min} max={socialRange.max}
+          onMin={v => setSocialRange(r => ({ ...r, min: v }))} onMax={v => setSocialRange(r => ({ ...r, max: v }))} />;
+      case 'education':
+        return <RangeInputs type="number" minLabel="En az (TL)" maxLabel="En çok (TL)" min={eduRange.min} max={eduRange.max}
+          onMin={v => setEduRange(r => ({ ...r, min: v }))} onMax={v => setEduRange(r => ({ ...r, max: v }))} />;
+      case 'lastDate':
+        return <RangeInputs type="date" minLabel="Başlangıç" maxLabel="Bitiş" min={dateRange.min} max={dateRange.max}
+          onMin={v => setDateRange(r => ({ ...r, min: v }))} onMax={v => setDateRange(r => ({ ...r, max: v }))} />;
+    }
+  };
+
+  const header = (key: ColumnKey, align: 'left' | 'right' = 'left') => (
+    <HeaderCell
+      key={key}
+      label={COLUMN_TITLE[key]}
+      align={align}
+      sorted={sort.key === key ? sort.dir : null}
+      filterActive={activeFilters[key]}
+      filterOpen={popover?.key === key}
+      onSort={() => toggleSort(key)}
+      onFilter={el => openFilter(key, el)}
+    />
+  );
 
   const totals = useMemo(() => ({
     social: recipients.reduce((s, r) => s + r.socialTotal, 0),
@@ -202,7 +322,7 @@ export default function SocialAid({ isAdmin }: { isAdmin: boolean }) {
             />
           </div>
           <div className="flex bg-white border border-slate-200 rounded-xl overflow-hidden self-start">
-            {([['all', 'Tümü'], ['social', 'Sosyal'], ['education', 'Eğitim']] as const).map(([k, label]) => (
+            {([['all', 'Tümü'], ['social', 'Sosyal'], ['education', 'Eğitim'], ['both', 'Her İkisi']] as const).map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => setKindFilter(k)}
@@ -212,18 +332,26 @@ export default function SocialAid({ isAdmin }: { isAdmin: boolean }) {
               </button>
             ))}
           </div>
+          <div className="sm:ml-auto flex items-center gap-3 text-xs text-slate-500">
+            <span><span className="font-bold text-slate-700">{filtered.length}</span> / {recipients.length} kişi</span>
+            {anyFilterActive && (
+              <button onClick={clearAllFilters} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 font-semibold hover:bg-orange-100 transition-colors">
+                <RotateCcw className="w-3 h-3" /> Filtreleri temizle
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-slate-50/50 text-slate-400 uppercase text-[10px] font-bold">
               <tr>
-                <th className="px-6 py-4">Ad Soyad</th>
-                <th className="px-6 py-4">Tür</th>
-                <th className="px-6 py-4 text-right">Sosyal Yardım</th>
-                <th className="px-6 py-4 text-right">Eğitim Yardımı</th>
-                <th className="px-6 py-4 text-right">Son Yardım</th>
-                <th className="px-6 py-4 text-center">İşlem</th>
+                {header('name')}
+                {header('kind')}
+                {header('social', 'right')}
+                {header('education', 'right')}
+                {header('lastDate', 'right')}
+                <th className="px-6 py-3 text-center">İşlem</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -257,6 +385,18 @@ export default function SocialAid({ isAdmin }: { isAdmin: boolean }) {
           </table>
         </div>
       </div>
+
+      {popover && (
+        <FilterPopover
+          title={`${COLUMN_TITLE[popover.key]} filtresi`}
+          top={popover.top}
+          left={popover.left}
+          onClose={closePopover}
+          onClear={() => clearFilter(popover.key)}
+        >
+          {renderFilterBody(popover.key)}
+        </FilterPopover>
+      )}
 
       {selected && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setSelected(null)}>
