@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { HeartHandshake, GraduationCap, Search, X, Users, CalendarDays, Wallet, AlertCircle, RotateCcw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { HeaderCell, FilterPopover, OptionList, RangeInputs, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
+import { HeaderCell, FilterPopover, OptionList, RangeInputs, ExportButton, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
+import { downloadExcel, round2, fmtExcelDate } from '../lib/excel';
 
 type AidKind = 'social' | 'education';
 type ColumnKey = 'name' | 'kind' | 'social' | 'education' | 'lastDate';
@@ -214,6 +215,33 @@ export default function SocialAid({ isAdmin }: { isAdmin: boolean }) {
     return list.sort((a, b) => compare[sort.key](a, b) * dir || byName(a, b));
   }, [recipients, searchTerm, kindFilter, memberFilter, socialRange, eduRange, dateRange, sort]);
 
+  const handleExport = () => {
+    const summary = filtered.map(r => ({
+      'Ad Soyad': r.name,
+      'Üyelik': r.isMember ? 'Dernek üyesi' : 'Üye dışı',
+      'Tür': [r.socialTotal > 0 && 'Sosyal', r.educationTotal > 0 && 'Eğitim'].filter(Boolean).join(', '),
+      'Ödeme Sayısı': r.entries.length,
+      'Sosyal Yardım (TL)': round2(r.socialTotal),
+      'Eğitim Yardımı (TL)': round2(r.educationTotal),
+      'Toplam (TL)': round2(r.socialTotal + r.educationTotal),
+      'Son Yardım': fmtExcelDate(r.lastDate),
+    }));
+    const details = filtered.flatMap(r =>
+      [...r.entries].sort((a, b) => b.date.localeCompare(a.date)).map(e => ({
+        'Ad Soyad': r.name,
+        'Tarih': fmtExcelDate(e.date),
+        'Ay': fmtMonth(e.date.slice(0, 7)),
+        'Tür': KIND_LABEL[e.kind],
+        'Tutar (TL)': round2(e.amount),
+        'Açıklama': e.description,
+      }))
+    );
+    downloadExcel('Sosyal_Yardim', [
+      { name: 'Yardım Alanlar', rows: summary },
+      { name: 'Ödeme Detayı', rows: details },
+    ]);
+  };
+
   const renderFilterBody = (key: ColumnKey) => {
     switch (key) {
       case 'name':
@@ -339,6 +367,7 @@ export default function SocialAid({ isAdmin }: { isAdmin: boolean }) {
                 <RotateCcw className="w-3 h-3" /> Filtreleri temizle
               </button>
             )}
+            <ExportButton onClick={handleExport} disabled={loading || filtered.length === 0} />
           </div>
         </div>
 

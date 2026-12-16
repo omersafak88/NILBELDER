@@ -2,7 +2,8 @@
 import { useState, useEffect, useMemo, useCallback, Fragment } from 'react';
 import { BookOpen, Search, X, User, TrendingUp, TrendingDown, DollarSign, Receipt, MousePointerClick, HandHeart, HeartHandshake, ChevronDown, RotateCcw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { HeaderCell, FilterPopover, RangeInputs, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
+import { HeaderCell, FilterPopover, RangeInputs, ExportButton, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
+import { downloadExcel, round2 } from '../lib/excel';
 
 interface MemberSummary {
   id: string;
@@ -244,6 +245,17 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
     />
   );
 
+  const handleExport = () => {
+    const rows = filtered.map(m => ({
+      'Üye': m.full_name,
+      ...Object.fromEntries(NUMERIC_COLUMNS.map(c => [
+        `${c.label} (${c.unit === 'TL' ? 'TL' : 'Adet'})`,
+        c.unit === 'TL' ? round2(m[c.key]) : m[c.key],
+      ])),
+    }));
+    downloadExcel('Uye_Kutugu', [{ name: 'Üye Kütüğü', rows }]);
+  };
+
   const renderFilterBody = (key: ColumnKey) => {
     if (key === 'full_name') {
       return (
@@ -325,6 +337,7 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
                 <RotateCcw className="w-3 h-3" /> Filtreleri temizle
               </button>
             )}
+            <ExportButton onClick={handleExport} disabled={loading || filtered.length === 0} />
           </div>
         </div>
 

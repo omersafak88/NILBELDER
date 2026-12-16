@@ -1,5 +1,19 @@
 import { useEffect, type ReactNode } from 'react';
-import { ArrowUp, ArrowDown, ArrowUpDown, Filter } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown, Filter, FileSpreadsheet } from 'lucide-react';
+
+export function ExportButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title="Listelenen kayıtları Excel dosyası olarak indir"
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold shadow-sm hover:bg-emerald-700 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
+    >
+      <FileSpreadsheet className="w-3.5 h-3.5" /> Excel'e Aktar
+    </button>
+  );
+}
 
 export type SortDir = 'asc' | 'desc';
 
