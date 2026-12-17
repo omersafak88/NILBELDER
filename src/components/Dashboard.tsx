@@ -199,7 +199,7 @@ export default function Dashboard({ session, onLogout }: DashboardProps) {
 
         {/* Ana İçerik */}
         <main className="flex-1 overflow-x-hidden bg-slate-50 p-4 md:p-6">
-          <div className="max-w-7xl mx-auto">
+          <div className={`${activeView === 'ledger' ? 'max-w-[1600px]' : 'max-w-7xl'} mx-auto`}>
             {renderContent()}
           </div>
         </main>

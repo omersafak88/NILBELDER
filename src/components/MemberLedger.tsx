@@ -1,6 +1,6 @@
 // project/src/components/MemberLedger.tsx
 import { useState, useEffect, useMemo, useCallback, Fragment } from 'react';
-import { BookOpen, Search, X, User, TrendingUp, TrendingDown, DollarSign, Receipt, MousePointerClick, HandHeart, HeartHandshake, ChevronDown, RotateCcw } from 'lucide-react';
+import { BookOpen, Search, X, User, TrendingUp, TrendingDown, DollarSign, Receipt, MousePointerClick, HandHeart, HeartHandshake, ChevronDown, RotateCcw, Eye } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { HeaderCell, FilterPopover, RangeInputs, OptionList, ExportButton, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
 import { downloadExcel, round2 } from '../lib/excel';
@@ -58,6 +58,12 @@ const COLUMN_TITLE: Record<ColumnKey, string> = {
 const EMPTY_RANGES = Object.fromEntries(NUMERIC_COLUMNS.map(c => [c.key, { min: '', max: '' }])) as Record<NumericKey, Range>;
 
 const inRange = (v: number, r: Range) => (r.min === '' || v >= Number(r.min)) && (r.max === '' || v <= Number(r.max));
+
+const fmtTL = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const CELL = 'px-3 py-3';
+const STICKY_LEFT = 'sticky left-0 z-10 shadow-[1px_0_0_0_#e2e8f0]';
+const STICKY_RIGHT = 'sticky right-0 z-10 shadow-[-1px_0_0_0_#e2e8f0]';
 
 function ContribDetail({ c, colSpan }: { c: any; colSpan: number }) {
   return (
@@ -261,13 +267,16 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
   const header = (key: ColumnKey, align: 'left' | 'right' = 'right') => (
     <HeaderCell
       key={key}
-      label={COLUMN_TITLE[key]}
+      label={NUMERIC_COLUMNS.find(c => c.key === key)?.unit === 'TL' ? `${COLUMN_TITLE[key]} ₺` : COLUMN_TITLE[key]}
       align={align}
       sorted={sort.key === key ? sort.dir : null}
       filterActive={isFilterActive(key)}
       filterOpen={popover?.key === key}
       onSort={() => toggleSort(key)}
       onFilter={el => setPopover(p => (p?.key === key ? null : anchorFrom(key, el)))}
+      className={key === 'full_name'
+        ? `${CELL} ${STICKY_LEFT} bg-slate-50 min-w-[170px]`
+        : `${CELL} align-bottom`}
     />
   );
 
@@ -372,13 +381,13 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-slate-50/50 text-slate-400 uppercase text-[10px] font-bold">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-slate-400 uppercase text-[10px] font-bold">
               <tr>
                 {header('full_name', 'left')}
                 {header('status', 'left')}
                 {NUMERIC_COLUMNS.map(c => header(c.key))}
-                <th className="px-6 py-3 text-center">İşlem</th>
+                <th className={`${CELL} ${STICKY_RIGHT} bg-slate-50 text-center`}>Detay</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -387,18 +396,20 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={10} className="py-12 text-center text-slate-400">Filtrelere uyan üye bulunamadı.</td></tr>
               ) : filtered.map(m => (
-                <tr key={m.id} className="hover:bg-slate-50 transition-colors">
-                  <td className="px-6 py-4 font-bold text-slate-800">{m.full_name}</td>
-                  <td className="px-6 py-4"><StatusBadge active={m.is_active} /></td>
-                  <td className="px-6 py-4 text-right font-medium">{m.totalDuesAccrued.toFixed(2)} TL</td>
-                  <td className="px-6 py-4 text-right text-emerald-600 font-bold">{m.totalDuesPaid.toFixed(2)} TL</td>
-                  <td className={`px-6 py-4 text-right font-black ${m.totalDuesOwed > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{m.totalDuesOwed.toFixed(2)} TL</td>
-                  <td className="px-6 py-4 text-right text-blue-600 font-bold">{m.totalDonationsMade.toFixed(2)} TL</td>
-                  <td className="px-6 py-4 text-right text-orange-600 font-bold">{m.totalSocialAidReceived.toFixed(2)} TL</td>
-                  <td className="px-6 py-4 text-right font-bold text-emerald-700">{m.contributionsProvided} adet</td>
-                  <td className="px-6 py-4 text-right font-bold text-amber-700">{m.contributionsReceived} adet</td>
-                  <td className="px-6 py-4 text-center">
-                    <button onClick={() => handleOpenDetail(m)} className="px-3 py-1 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-800 hover:text-white text-xs font-bold transition-colors">DETAY</button>
+                <tr key={m.id} onClick={() => handleOpenDetail(m)} className="group cursor-pointer tabular-nums whitespace-nowrap">
+                  <td className={`${CELL} ${STICKY_LEFT} bg-white group-hover:bg-slate-50 transition-colors font-bold text-slate-800 whitespace-normal`}>{m.full_name}</td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors`}><StatusBadge active={m.is_active} /></td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors text-right font-medium text-slate-700`}>{fmtTL(m.totalDuesAccrued)}</td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors text-right text-emerald-600 font-bold`}>{fmtTL(m.totalDuesPaid)}</td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors text-right font-black ${m.totalDuesOwed > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{fmtTL(m.totalDuesOwed)}</td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors text-right text-blue-600 font-bold`}>{fmtTL(m.totalDonationsMade)}</td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors text-right text-orange-600 font-bold`}>{fmtTL(m.totalSocialAidReceived)}</td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors text-right font-bold text-emerald-700`}>{m.contributionsProvided}</td>
+                  <td className={`${CELL} group-hover:bg-slate-50 transition-colors text-right font-bold text-amber-700`}>{m.contributionsReceived}</td>
+                  <td className={`${CELL} ${STICKY_RIGHT} bg-white group-hover:bg-slate-50 transition-colors text-center`}>
+                    <button onClick={(e) => { e.stopPropagation(); handleOpenDetail(m); }} title="Detay" className="p-1.5 bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-800 hover:text-white transition-colors">
+                      <Eye className="w-4 h-4" />
+                    </button>
                   </td>
                 </tr>
               ))}

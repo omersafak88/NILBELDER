@@ -39,27 +39,28 @@ interface HeaderCellProps {
   align?: 'left' | 'right';
   onSort: () => void;
   onFilter: (el: HTMLElement) => void;
+  className?: string;
 }
 
-export function HeaderCell({ label, sorted, filterActive, filterOpen, align = 'left', onSort, onFilter }: HeaderCellProps) {
+export function HeaderCell({ label, sorted, filterActive, filterOpen, align = 'left', onSort, onFilter, className = 'px-6 py-3' }: HeaderCellProps) {
   const SortIcon = sorted === 'asc' ? ArrowUp : sorted === 'desc' ? ArrowDown : ArrowUpDown;
   return (
-    <th className="px-6 py-3">
+    <th className={className}>
       <div className={`flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
         <button
           type="button"
           onClick={onSort}
           title="Sırala"
-          className={`group inline-flex items-center gap-1.5 uppercase tracking-wide rounded-md px-1.5 py-1 -mx-1.5 transition-colors hover:bg-slate-100 hover:text-slate-700 ${sorted ? 'text-slate-800' : ''}`}
+          className={`group inline-flex items-center gap-1.5 uppercase tracking-wide leading-tight rounded-md px-1.5 py-1 -mx-1.5 transition-colors hover:bg-slate-100 hover:text-slate-700 ${align === 'right' ? 'text-right' : 'text-left'} ${sorted ? 'text-slate-800' : ''}`}
         >
           {label}
-          <SortIcon className={`w-3 h-3 transition-opacity ${sorted ? 'opacity-100 text-orange-600' : 'opacity-40 group-hover:opacity-80'}`} />
+          <SortIcon className={`w-3 h-3 flex-shrink-0 transition-opacity ${sorted ? 'opacity-100 text-orange-600' : 'opacity-40 group-hover:opacity-80'}`} />
         </button>
         <button
           type="button"
           onClick={e => onFilter(e.currentTarget)}
           title="Filtrele"
-          className={`relative p-1.5 rounded-md transition-colors ${
+          className={`relative flex-shrink-0 p-1.5 rounded-md transition-colors ${
             filterActive
               ? 'bg-orange-100 text-orange-700'
               : filterOpen
