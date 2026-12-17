@@ -19,14 +19,13 @@
 - Detay görünümü: isme tıklayınca ay bazlı döküm; her ayın toplamı ve altında ödeme satırları (tarih, tür, tutar).
 - Yeniden kullanılabilir sıralama/filtre bileşenleri ayrı dosyada; birden çok listede kullanılıyor:
   - Sıralama: başlığa tıklayarak artan/azalan, aktif sütunda yön oku.
-  - Filtre: başlıkta huni ikonu (aktifken turuncu). İsim arama, tutar için min–max (negatif değerler kabul edilir), sayı için min–max adet, tarih aralığı filtreleri.
+  - Filtre: başlıkta huni ikonu (aktifken turuncu). İsim arama, tutar için min–max, sayı için min–max adet, tarih aralığı filtreleri.
   - Liste üstünde kalan kayıt sayısı ("12 / 40 kişi") ve aktif filtrede "Filtreleri temizle" butonu.
-- Excel dışa aktarma deseni (Üye Kütüğü ve Sosyal Yardım'da uygulandı, yeni listelerde de bekleniyor):
+- Excel dışa aktarma deseni (Üye Kütüğü, Sosyal Yardım, Gelir/Gider'de uygulandı, yeni listelerde de bekleniyor):
   - Yeşil "Excel'e Aktar" butonu, kayıt sayısının yanında; yükleme/boş sonuçta devre dışı.
-  - Dosya adı tarih içerir, ör. "Uye_Kutugu_2026-12-16.xlsx".
-  - Dışa aktarım ekrandaki filtre ve sıralamayı aynen yansıtır; tutarlar sayısal kaydedilir.
-  - Tek sayfa (Üye Kütüğü) veya çok sayfalı (Sosyal Yardım: "Yardım Alanlar" özeti + "Ödeme Detayı" satırları) olabilir.
-- Sosyal Yardım ve Üye Kütüğü listeleri bu desene geçirildi.
+  - Dosya adı tarih içerir (ör. "Uye_Kutugu_2026-12-16.xlsx"); ekrandaki filtre ve sıralamayı yansıtır; tutarlar sayısal kaydedilir.
+  - Tek sayfa (Üye Kütüğü, Gelir/Gider) veya çok sayfalı (Sosyal Yardım: "Yardım Alanlar" özeti + "Ödeme Detayı") olabilir.
+- Gelir/Gider listesi bu desene geçirildi; üst paneldeki tarih seçimi + "Kayıtları Getir" akışı korundu, kolon filtreleri getirilen kayıtları daraltıyor. Gelir/Gider tablo üstü barında ekrandaki kayıtların gelir/gider/net toplamları da gösteriliyor.
 
 ## Decisions, constraints & rationale
 
@@ -41,4 +40,4 @@
 - Açıklamadan çıkarılan isimlerde yazım farklılıkları aynı kişiyi iki kez gösterebilir — isim normalizasyonu/manuel birleştirme gerekli mi?
 - Hassas veriler (kimlik bilgileri, token'lar vb.) asla hafızaya/repoya yazılmaz; güvenli saklama kapsamı netleştirilmeli.
 - Ay bazlı dökümde yıl geçişleri ve boş ayların gösterimi nasıl olmalı?
-- Excel dışa aktarılan dosyalar henüz gerçek ortamda test edilmedi (buton tıklama ve dosya açma doğrulanmadı).
+- Excel dışa aktarılan dosyalar ve yeni Gelir/Gider filtreleri henüz gerçek ortamda ekran testi yapılmadı.

@@ -1,7 +1,35 @@
-import { useState, useEffect } from 'react';
-import { Plus, Upload, Trash2, X, Search, Edit2, Check, Download, Filter, Calendar } from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Plus, Upload, Trash2, X, Search, Edit2, Check, Download, Filter, Calendar, RotateCcw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import * as XLSX from 'xlsx';
+import { HeaderCell, FilterPopover, OptionList, RangeInputs, ExportButton, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
+import { downloadExcel, round2, fmtExcelDate } from '../lib/excel';
+
+type ColumnKey = 'date' | 'category' | 'person' | 'amount';
+type TypeFilter = 'all' | 'income' | 'expense';
+type PersonFilter = 'all' | 'member' | 'external';
+
+const COLUMN_TITLE: Record<ColumnKey, string> = {
+  date: 'Tarih',
+  category: 'Kategori / Açıklama',
+  person: 'İsim (Üye/Dış)',
+  amount: 'Tutar',
+};
+
+const TYPE_OPTIONS = [['all', 'Tümü'], ['income', 'Yalnızca gelir'], ['expense', 'Yalnızca gider']] as const;
+const PERSON_OPTIONS = [['all', 'Tümü'], ['member', 'Dernek üyeleri'], ['external', 'Dış kayıtlar']] as const;
+
+const EMPTY_COLUMN_FILTERS = {
+  dateMin: '', dateMax: '',
+  category: 'all', description: '',
+  person: '', personType: 'all' as PersonFilter,
+  amountMin: '', amountMax: '', amountType: 'all' as TypeFilter,
+};
+
+const personName = (t: any): string => t.members?.full_name || 'Dış Kayıt';
+const signedAmount = (t: any) => (t.type === 'income' ? 1 : -1) * Number(t.amount || 0);
+const lower = (s: string) => s.toLocaleLowerCase('tr-TR');
+const fmtTL = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
 
 export default function TransactionsLedger() {
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -14,6 +42,10 @@ export default function TransactionsLedger() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editData, setEditData] = useState<any>({});
   const [uploadPreview, setUploadPreview] = useState<any[]>([]);
+  const [colFilters, setColFilters] = useState(EMPTY_COLUMN_FILTERS);
+  const [sort, setSort] = useState<{ key: ColumnKey; dir: SortDir }>({ key: 'date', dir: 'desc' });
+  const [popover, setPopover] = useState<PopoverAnchor<ColumnKey> | null>(null);
+  const closePopover = useCallback(() => setPopover(null), []);
 
   // Filtreleme State'leri
   const [filters, setFilters] = useState({
@@ -185,6 +217,144 @@ export default function TransactionsLedger() {
   };
 
   const startEdit = (t: any) => { setEditingId(t.id); setEditData({ ...t }); };
+
+  const setCol = <K extends keyof typeof EMPTY_COLUMN_FILTERS>(key: K, value: (typeof EMPTY_COLUMN_FILTERS)[K]) =>
+    setColFilters(f => ({ ...f, [key]: value }));
+
+  const activeFilters: Record<ColumnKey, boolean> = {
+    date: colFilters.dateMin !== '' || colFilters.dateMax !== '',
+    category: colFilters.category !== 'all' || colFilters.description.trim() !== '',
+    person: colFilters.person.trim() !== '' || colFilters.personType !== 'all',
+    amount: colFilters.amountMin !== '' || colFilters.amountMax !== '' || colFilters.amountType !== 'all',
+  };
+  const anyFilterActive = Object.values(activeFilters).some(Boolean);
+
+  const clearFilter = (key: ColumnKey) => {
+    const e = EMPTY_COLUMN_FILTERS;
+    if (key === 'date') setColFilters(f => ({ ...f, dateMin: e.dateMin, dateMax: e.dateMax }));
+    if (key === 'category') setColFilters(f => ({ ...f, category: e.category, description: e.description }));
+    if (key === 'person') setColFilters(f => ({ ...f, person: e.person, personType: e.personType }));
+    if (key === 'amount') setColFilters(f => ({ ...f, amountMin: e.amountMin, amountMax: e.amountMax, amountType: e.amountType }));
+  };
+
+  const toggleSort = (key: ColumnKey) =>
+    setSort(s => s.key === key
+      ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: key === 'date' || key === 'amount' ? 'desc' : 'asc' });
+
+  const categoryOptions = useMemo(() => {
+    const names = Array.from(new Set(transactions.map(t => t.transaction_categories?.name).filter(Boolean))) as string[];
+    return [['all', 'Tümü'] as const, ...names.sort((a, b) => a.localeCompare(b, 'tr-TR')).map(n => [n, n] as const)];
+  }, [transactions]);
+
+  const visible = useMemo(() => {
+    const f = colFilters;
+    const desc = lower(f.description.trim());
+    const person = lower(f.person.trim());
+    const list = transactions.filter(t => {
+      const d = (t.transaction_date || '').slice(0, 10);
+      if (f.dateMin && d < f.dateMin) return false;
+      if (f.dateMax && d > f.dateMax) return false;
+      if (f.category !== 'all' && t.transaction_categories?.name !== f.category) return false;
+      if (desc && !lower(t.description || '').includes(desc)) return false;
+      if (f.personType === 'member' && !t.members) return false;
+      if (f.personType === 'external' && t.members) return false;
+      if (person && !lower(`${personName(t)} ${t.description || ''}`).includes(person)) return false;
+      if (f.amountType !== 'all' && t.type !== f.amountType) return false;
+      const amt = Number(t.amount || 0);
+      if (f.amountMin !== '' && amt < Number(f.amountMin)) return false;
+      if (f.amountMax !== '' && amt > Number(f.amountMax)) return false;
+      return true;
+    });
+
+    const compare: Record<ColumnKey, (a: any, b: any) => number> = {
+      date: (a, b) => (a.transaction_date || '').localeCompare(b.transaction_date || ''),
+      category: (a, b) => (a.transaction_categories?.name || '').localeCompare(b.transaction_categories?.name || '', 'tr-TR'),
+      person: (a, b) => personName(a).localeCompare(personName(b), 'tr-TR'),
+      amount: (a, b) => signedAmount(a) - signedAmount(b),
+    };
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => compare[sort.key](a, b) * dir || (b.transaction_date || '').localeCompare(a.transaction_date || ''));
+  }, [transactions, colFilters, sort]);
+
+  const visibleTotals = useMemo(() => ({
+    income: visible.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0),
+    expense: visible.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0),
+  }), [visible]);
+
+  const handleExport = () => {
+    const rows = visible.map(t => ({
+      'Tarih': fmtExcelDate(t.transaction_date),
+      'Tür': t.type === 'income' ? 'Gelir' : 'Gider',
+      'Kategori': t.transaction_categories?.name || '',
+      'İsim': personName(t),
+      'Açıklama': t.description || '',
+      'Tutar (TL)': round2(signedAmount(t)),
+    }));
+    downloadExcel('Gelir_Gider', [{ name: 'Gelir-Gider', rows }]);
+  };
+
+  const header = (key: ColumnKey, align: 'left' | 'right' = 'left') => (
+    <HeaderCell
+      key={key}
+      label={COLUMN_TITLE[key]}
+      align={align}
+      sorted={sort.key === key ? sort.dir : null}
+      filterActive={activeFilters[key]}
+      filterOpen={popover?.key === key}
+      onSort={() => toggleSort(key)}
+      onFilter={el => setPopover(p => (p?.key === key ? null : anchorFrom(key, el)))}
+    />
+  );
+
+  const textInput = (value: string, onChange: (v: string) => void, placeholder: string) => (
+    <div className="relative">
+      <Search className="absolute left-3 top-2.5 text-slate-400 w-4 h-4" />
+      <input
+        type="text"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoFocus
+        className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all"
+      />
+    </div>
+  );
+
+  const renderFilterBody = (key: ColumnKey) => {
+    switch (key) {
+      case 'date':
+        return <RangeInputs type="date" minLabel="Başlangıç" maxLabel="Bitiş" min={colFilters.dateMin} max={colFilters.dateMax}
+          onMin={v => setCol('dateMin', v)} onMax={v => setCol('dateMax', v)} />;
+      case 'category':
+        return (
+          <>
+            {textInput(colFilters.description, v => setCol('description', v), 'Açıklama içerir...')}
+            <p className="text-[11px] font-semibold text-slate-500 pt-1">Kategori</p>
+            <div className="max-h-56 overflow-y-auto -mx-1 px-1">
+              <OptionList value={colFilters.category} options={categoryOptions} onChange={v => setCol('category', v)} />
+            </div>
+          </>
+        );
+      case 'person':
+        return (
+          <>
+            {textInput(colFilters.person, v => setCol('person', v), 'İsim içerir...')}
+            <p className="text-[11px] font-semibold text-slate-500 pt-1">Kayıt türü</p>
+            <OptionList value={colFilters.personType} options={PERSON_OPTIONS} onChange={v => setCol('personType', v)} />
+          </>
+        );
+      case 'amount':
+        return (
+          <>
+            <RangeInputs type="number" minLabel="En az (₺)" maxLabel="En çok (₺)" min={colFilters.amountMin} max={colFilters.amountMax}
+              onMin={v => setCol('amountMin', v)} onMax={v => setCol('amountMax', v)} />
+            <p className="text-[11px] font-semibold text-slate-500 pt-1">Hareket türü</p>
+            <OptionList value={colFilters.amountType} options={TYPE_OPTIONS} onChange={v => setCol('amountType', v)} />
+          </>
+        );
+    }
+  };
   const handleEditSave = async (id: string) => {
     const { error: updateErr } = await supabase.from('transactions').update({
       amount: parseFloat(editData.amount),
@@ -307,12 +477,39 @@ export default function TransactionsLedger() {
       )}
 
       <div className="bg-white rounded-2xl border shadow-sm overflow-hidden">
+        <div className="p-4 bg-slate-50 border-b flex flex-col lg:flex-row gap-3 lg:items-center">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold">Gelir: {fmtTL(visibleTotals.income)}</span>
+            <span className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 font-bold">Gider: {fmtTL(visibleTotals.expense)}</span>
+            <span className={`px-3 py-1.5 rounded-lg font-bold ${visibleTotals.income - visibleTotals.expense >= 0 ? 'bg-slate-800 text-white' : 'bg-rose-600 text-white'}`}>
+              Net: {fmtTL(visibleTotals.income - visibleTotals.expense)}
+            </span>
+          </div>
+          <div className="lg:ml-auto flex flex-wrap items-center gap-3 text-xs text-slate-500">
+            <span><span className="font-bold text-slate-700">{visible.length}</span> / {transactions.length} kayıt</span>
+            {anyFilterActive && (
+              <button onClick={() => setColFilters(EMPTY_COLUMN_FILTERS)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 font-semibold hover:bg-orange-100 transition-colors">
+                <RotateCcw className="w-3 h-3" /> Filtreleri temizle
+              </button>
+            )}
+            <ExportButton onClick={handleExport} disabled={loading || visible.length === 0} />
+          </div>
+        </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 text-slate-500 font-bold uppercase">
-            <tr><th className="px-6 py-4">Tarih</th><th className="px-6 py-4">Kategori / Açıklama</th><th className="px-6 py-4">İsim (Üye/Dış)</th><th className="px-6 py-4 text-right">Tutar</th><th className="px-6 py-4 text-center">İşlem</th></tr>
+          <thead className="bg-slate-50/50 text-slate-400 uppercase text-[10px] font-bold">
+            <tr>
+              {header('date')}
+              {header('category')}
+              {header('person')}
+              {header('amount', 'right')}
+              <th className="px-6 py-3 text-center">İşlem</th>
+            </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {transactions.length > 0 ? transactions.map(t => (
+            {transactions.length > 0 && visible.length === 0 ? (
+              <tr><td colSpan={5} className="px-6 py-12 text-center text-slate-400 italic">Filtrelere uyan kayıt bulunamadı.</td></tr>
+            ) : visible.length > 0 ? visible.map(t => (
               <tr key={t.id} className="hover:bg-slate-50 transition-colors">
                 <td className="px-6 py-4">
                   {editingId === t.id ? (
@@ -349,7 +546,20 @@ export default function TransactionsLedger() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
+
+      {popover && (
+        <FilterPopover
+          title={`${COLUMN_TITLE[popover.key]} filtresi`}
+          top={popover.top}
+          left={popover.left}
+          onClose={closePopover}
+          onClear={() => clearFilter(popover.key)}
+        >
+          {renderFilterBody(popover.key)}
+        </FilterPopover>
+      )}
     </div>
   );
 }
