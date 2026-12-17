@@ -2,12 +2,13 @@
 import { useState, useEffect, useMemo, useCallback, Fragment } from 'react';
 import { BookOpen, Search, X, User, TrendingUp, TrendingDown, DollarSign, Receipt, MousePointerClick, HandHeart, HeartHandshake, ChevronDown, RotateCcw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { HeaderCell, FilterPopover, RangeInputs, ExportButton, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
+import { HeaderCell, FilterPopover, RangeInputs, OptionList, ExportButton, anchorFrom, type SortDir, type PopoverAnchor } from './TableColumnHeader';
 import { downloadExcel, round2 } from '../lib/excel';
 
 interface MemberSummary {
   id: string;
   full_name: string;
+  is_active: boolean;
   totalDuesAccrued: number;
   totalDuesPaid: number;
   totalDuesOwed: number;
@@ -17,10 +18,25 @@ interface MemberSummary {
   contributionsReceived: number;
 }
 
+type StatusFilter = 'all' | 'active' | 'passive';
+const STATUS_OPTIONS = [['all', 'Tümü'], ['active', 'Aktif üyeler'], ['passive', 'Pasif üyeler']] as const;
+
+function StatusBadge({ active }: { active: boolean }) {
+  return active ? (
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-100">
+      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Aktif
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-100 text-slate-600 border border-slate-200">
+      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" /> Pasif
+    </span>
+  );
+}
+
 type TabType = 'accrual' | 'payment' | 'donation' | 'expense' | 'provided' | 'received';
 
 type NumericKey = 'totalDuesAccrued' | 'totalDuesPaid' | 'totalDuesOwed' | 'totalDonationsMade' | 'totalSocialAidReceived' | 'contributionsProvided' | 'contributionsReceived';
-type ColumnKey = 'full_name' | NumericKey;
+type ColumnKey = 'full_name' | 'status' | NumericKey;
 type Range = { min: string; max: string };
 
 const NUMERIC_COLUMNS: { key: NumericKey; label: string; unit: 'TL' | 'adet' }[] = [
@@ -35,6 +51,7 @@ const NUMERIC_COLUMNS: { key: NumericKey; label: string; unit: 'TL' | 'adet' }[]
 
 const COLUMN_TITLE: Record<ColumnKey, string> = {
   full_name: 'Üye',
+  status: 'Üye Durumu',
   ...Object.fromEntries(NUMERIC_COLUMNS.map(c => [c.key, c.label])) as Record<NumericKey, string>,
 };
 
@@ -80,6 +97,7 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
   const [categories, setCategories] = useState<any[]>([]); 
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [ranges, setRanges] = useState<Record<NumericKey, Range>>(EMPTY_RANGES);
   const [sort, setSort] = useState<{ key: ColumnKey; dir: SortDir }>({ key: 'full_name', dir: 'asc' });
   const [popover, setPopover] = useState<PopoverAnchor<ColumnKey> | null>(null);
@@ -122,7 +140,7 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
     setLoading(true);
 
     const [membersRes, categoriesRes] = await Promise.all([
-      supabase.from('members').select('id, full_name').eq('is_active', true).order('full_name'),
+      supabase.from('members').select('id, full_name, is_active').order('full_name'),
       supabase.from('transaction_categories').select('id, name').in('name', ['Aidat', 'Bağış'])
     ]);
 
@@ -177,6 +195,7 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
       return {
         id: m.id,
         full_name: m.full_name,
+        is_active: m.is_active !== false,
         totalDuesAccrued: accrued,
         totalDuesPaid: paid,
         totalDuesOwed: accrued - paid,
@@ -198,23 +217,27 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const isFilterActive = (key: ColumnKey) =>
-    key === 'full_name' ? searchTerm.trim() !== '' : ranges[key].min !== '' || ranges[key].max !== '';
+    key === 'full_name' ? searchTerm.trim() !== ''
+      : key === 'status' ? statusFilter !== 'all'
+      : ranges[key].min !== '' || ranges[key].max !== '';
   const anyFilterActive = (Object.keys(COLUMN_TITLE) as ColumnKey[]).some(isFilterActive);
 
   const clearFilter = (key: ColumnKey) => {
     if (key === 'full_name') setSearchTerm('');
+    else if (key === 'status') setStatusFilter('all');
     else setRanges(r => ({ ...r, [key]: { min: '', max: '' } }));
   };
 
   const clearAllFilters = () => {
     setSearchTerm('');
+    setStatusFilter('all');
     setRanges(EMPTY_RANGES);
   };
 
   const toggleSort = (key: ColumnKey) =>
     setSort(s => s.key === key
       ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' }
-      : { key, dir: key === 'full_name' ? 'asc' : 'desc' });
+      : { key, dir: key === 'full_name' || key === 'status' ? 'asc' : 'desc' });
 
   const setRange = (key: NumericKey, part: keyof Range, value: string) =>
     setRanges(r => ({ ...r, [key]: { ...r[key], [part]: value } }));
@@ -225,12 +248,15 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
     const dir = sort.dir === 'asc' ? 1 : -1;
     return members
       .filter(m => (!term || m.full_name.toLocaleLowerCase('tr-TR').includes(term))
+        && (statusFilter === 'all' || (statusFilter === 'active') === m.is_active)
         && NUMERIC_COLUMNS.every(c => inRange(m[c.key], ranges[c.key])))
       .sort((a, b) => {
-        const diff = sort.key === 'full_name' ? byName(a, b) : a[sort.key] - b[sort.key];
+        const diff = sort.key === 'full_name' ? byName(a, b)
+          : sort.key === 'status' ? Number(b.is_active) - Number(a.is_active)
+          : a[sort.key] - b[sort.key];
         return diff * dir || byName(a, b);
       });
-  }, [members, searchTerm, ranges, sort]);
+  }, [members, searchTerm, statusFilter, ranges, sort]);
 
   const header = (key: ColumnKey, align: 'left' | 'right' = 'right') => (
     <HeaderCell
@@ -248,6 +274,7 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
   const handleExport = () => {
     const rows = filtered.map(m => ({
       'Üye': m.full_name,
+      'Üye Durumu': m.is_active ? 'Aktif' : 'Pasif',
       ...Object.fromEntries(NUMERIC_COLUMNS.map(c => [
         `${c.label} (${c.unit === 'TL' ? 'TL' : 'Adet'})`,
         c.unit === 'TL' ? round2(m[c.key]) : m[c.key],
@@ -257,6 +284,9 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const renderFilterBody = (key: ColumnKey) => {
+    if (key === 'status') {
+      return <OptionList value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />;
+    }
     if (key === 'full_name') {
       return (
         <div className="relative">
@@ -346,18 +376,20 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
             <thead className="bg-slate-50/50 text-slate-400 uppercase text-[10px] font-bold">
               <tr>
                 {header('full_name', 'left')}
+                {header('status', 'left')}
                 {NUMERIC_COLUMNS.map(c => header(c.key))}
                 <th className="px-6 py-3 text-center">İşlem</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={9} className="py-12 text-center text-slate-400 animate-pulse">Veritabanı taranıyor...</td></tr>
+                <tr><td colSpan={10} className="py-12 text-center text-slate-400 animate-pulse">Veritabanı taranıyor...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={9} className="py-12 text-center text-slate-400">Filtrelere uyan üye bulunamadı.</td></tr>
+                <tr><td colSpan={10} className="py-12 text-center text-slate-400">Filtrelere uyan üye bulunamadı.</td></tr>
               ) : filtered.map(m => (
                 <tr key={m.id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-6 py-4 font-bold text-slate-800">{m.full_name}</td>
+                  <td className="px-6 py-4"><StatusBadge active={m.is_active} /></td>
                   <td className="px-6 py-4 text-right font-medium">{m.totalDuesAccrued.toFixed(2)} TL</td>
                   <td className="px-6 py-4 text-right text-emerald-600 font-bold">{m.totalDuesPaid.toFixed(2)} TL</td>
                   <td className={`px-6 py-4 text-right font-black ${m.totalDuesOwed > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{m.totalDuesOwed.toFixed(2)} TL</td>
@@ -396,7 +428,7 @@ export default function MemberLedger({ isAdmin }: { isAdmin: boolean }) {
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-slate-800 text-white rounded-lg"><User className="w-5 h-5" /></div>
                 <div>
-                  <h3 className="text-xl font-bold text-slate-800">{selectedMember.full_name}</h3>
+                  <h3 className="text-xl font-bold text-slate-800 flex items-center gap-2">{selectedMember.full_name} <StatusBadge active={selectedMember.is_active} /></h3>
                   <p className="text-xs text-slate-500 font-medium">Finansal Hareket Dökümü</p>
                 </div>
               </div>

@@ -25,10 +25,12 @@
   - Yeşil "Excel'e Aktar" butonu, kayıt sayısının yanında; yükleme/boş sonuçta devre dışı.
   - Dosya adı tarih içerir (ör. "Uye_Kutugu_2026-12-16.xlsx"); ekrandaki filtre ve sıralamayı yansıtır; tutarlar sayısal kaydedilir.
   - Tek sayfa (Üye Kütüğü, Gelir/Gider) veya çok sayfalı (Sosyal Yardım: "Yardım Alanlar" özeti + "Ödeme Detayı") olabilir.
-- Gelir/Gider listesi bu desene geçirildi; üst paneldeki tarih seçimi + "Kayıtları Getir" akışı korundu, kolon filtreleri getirilen kayıtları daraltıyor. Gelir/Gider tablo üstü barında ekrandaki kayıtların gelir/gider/net toplamları da gösteriliyor.
+- Gelir/Gider listesi bu desene geçirildi; üst paneldeki tarih seçimi + "Kayıtları Getir" akışı korundu, kolon filtreleri getirilen kayıtları daraltıyor. Tablo üstü barında ekrandaki kayıtların gelir/gider/net toplamları gösteriliyor.
+- Üye Durumu etiketi deseni (Aktif/Pasif): yeşil "Aktif", gri "Pasif" etiket; listede, detay görünümünde isim yanında ve Excel dışa aktarımda "Üye Durumu" kolonu olarak yer alıyor.
 
 ## Decisions, constraints & rationale
 
+- Üye Kütüğü artık pasif üyeleri de listeliyor; pasiflik "Üye Durumu" sütunuyla belirtiliyor (listeden gizlemek yerine durum etiketi tercih edildi). Bu kolonda filtre (tümü/aktif/pasif) ve sıralama (aktifler önce) mevcut.
 - Yardım alan kişi tespiti: ödeme üyeye bağlıysa üye adı, aksi halde açıklama (description) metninden isim çıkarılıyor — çoğu ödeme üyeye bağlı değil.
 - Yeni veri modeli yerine mevcut ödeme kayıtlarından türetme tercih edildi (ekstra veri girişi yok).
 - `person_identity` alanı mevcut; üye bağlantısı için kullanılıyor.
@@ -38,6 +40,7 @@
 ## Open questions & assumptions
 
 - Açıklamadan çıkarılan isimlerde yazım farklılıkları aynı kişiyi iki kez gösterebilir — isim normalizasyonu/manuel birleştirme gerekli mi?
+- Pasif üye tanımı/kriteri ve pasif üyelerin diğer listelerdeki (özet kartlar, Sosyal Yardım vb.) nasıl sayılacağı netleşmedi.
 - Hassas veriler (kimlik bilgileri, token'lar vb.) asla hafızaya/repoya yazılmaz; güvenli saklama kapsamı netleştirilmeli.
 - Ay bazlı dökümde yıl geçişleri ve boş ayların gösterimi nasıl olmalı?
-- Excel dışa aktarılan dosyalar ve yeni Gelir/Gider filtreleri henüz gerçek ortamda ekran testi yapılmadı.
+- Excel dışa aktarımlar, yeni Gelir/Gider filtreleri ve Üye Durumu kolonu henüz gerçek ortamda ekran testi yapılmadı.
